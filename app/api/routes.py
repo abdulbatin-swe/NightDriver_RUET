@@ -4,9 +4,10 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.api.dependencies import get_event_processor
+from app.api.homepage import render_homepage_html
 from app.core.event_processor import EventProcessor
 from app.models.responses import DecideResponse, ErrorResponse
 
@@ -108,6 +109,12 @@ DECIDE_OPENAPI_EXAMPLES: dict[str, dict[str, Any]] = {
         },
     },
 }
+
+
+@router.get("/", response_class=HTMLResponse, include_in_schema=False)
+async def homepage() -> HTMLResponse:
+    """Serve the NIGHT WATCH project homepage."""
+    return HTMLResponse(content=render_homepage_html(), status_code=200)
 
 
 @router.get("/health")
