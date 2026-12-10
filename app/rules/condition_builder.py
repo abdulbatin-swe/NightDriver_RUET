@@ -95,7 +95,13 @@ def _identify_fact(subject: str) -> str:
 
     # 4. Sum / total amount features
     if any(w in low for w in ("sum", "total amount", "total value")):
-        if "never paid" in low or "new payee" in low or "first_seen" in low or "first seen" in low:
+        if (
+            "never paid" in low
+            or "new payee" in low
+            or "first_seen" in low
+            or "first seen" in low
+            or "first paid" in low
+        ):
             if win == 90:
                 return "f.out_new_sum_90m"
             return f"unknown.out_new_sum_{win}m"
@@ -157,14 +163,26 @@ def _identify_fact(subject: str) -> str:
                 return "f.payers_60m"
             return f"unknown.cp_senders_{win}m"
 
-    # 6. Minutes since login / fail / out
-    if ("minute" in low or "since" in low) and ("login" in low or "log in" in low):
-        if "fail" in low or "unsuccessful" in low:
+    # 6. Minutes since login / fail / out (only when measuring elapsed minutes, not counts in a window)
+    is_elapsed_mins = (
+        "number of" not in low
+        and "how many" not in low
+        and ("since" in low or "ago" in low or "from the latest" in low or "passed" in low)
+    )
+    if is_elapsed_mins and ("login" in low or "log in" in low):
+        if "fail" in low or "unsuccessful" in low or "equals false" in low or "is false" in low:
             return "f.mins_since_fail"
-        if "succeed" in low or "successful" in low or "worked" in low or "latest" in low:
+        if (
+            "succeed" in low
+            or "successful" in low
+            or "worked" in low
+            or "equals true" in low
+            or "is true" in low
+            or "latest" in low
+        ):
             return "f.mins_since_login"
 
-    if ("minute" in low or "since" in low) and "outgoing" in low:
+    if is_elapsed_mins and "outgoing" in low:
         return "f.mins_since_out"
 
     # 7. Count features in windows
@@ -187,7 +205,13 @@ def _identify_fact(subject: str) -> str:
     if ("10000" in low or "big" in low) and "device" in low and win is not None:
         return "f.dev_big_60m" if win == 60 else f"unknown.dev_big_{win}m"
 
-    if ("failed" in low or "fail" in low) and ("login" in low or "log in" in low) and win is not None:
+    if (
+        "failed" in low
+        or "fail" in low
+        or "unsuccessful" in low
+        or "equals false" in low
+        or "is false" in low
+    ) and ("login" in low or "log in" in low) and win is not None:
         if "same device" in low or "this device" in low or "on the device" in low:
             return "f.dev_fail_30m" if win == 30 else f"unknown.dev_fail_{win}m"
         if win == 25:
@@ -479,17 +503,17 @@ def parse_leaf(clause: str, mask: QuoteMask) -> LeafCondition:
 
     s = clause.strip().rstrip(".")
 
-    # Ordered operator patterns (longest / most specific first)
+    # Ordered operator patterns (greedy subject finds rightmost operator; ties break by specificity)
     patterns: list[tuple[re.Pattern[str], Operator | None]] = [
         # is_missing
         (
-            re.compile(r"^(.+?)\s+is\s+missing(?:\s+or\s+null)?$", re.IGNORECASE),
+            re.compile(r"^(.+)\s+is\s+missing(?:\s+or\s+null)?$", re.IGNORECASE),
             Operator.IS_MISSING,
         ),
         # contains_any
         (
             re.compile(
-                r"^(.+?)\s+contains\s+any\s+of\s+(?:these,?\s*ignoring\s+case\s*:?|the\s+following\s*:?)?\s*(.+)$",
+                r"^(.+)\s+contains\s+any\s+of\s+(?:these,?\s*ignoring\s+case\s*:?|the\s+following\s*:?)?\s*(.+)$",
                 re.IGNORECASE,
             ),
             Operator.CONTAINS_ANY,
@@ -497,7 +521,7 @@ def parse_leaf(clause: str, mask: QuoteMask) -> LeafCondition:
         # not_in
         (
             re.compile(
-                r"^(.+?)\s+is\s+none\s+of(?:\s+these\s*:|\s+the\s+following\s*:|\s*:)?\s*(.+)$",
+                r"^(.+)\s+is\s+none\s+of(?:\s+these\s*:|\s+the\s+following\s*:|\s*:)?\s*(.+)$",
                 re.IGNORECASE,
             ),
             Operator.NOT_IN,
@@ -505,7 +529,7 @@ def parse_leaf(clause: str, mask: QuoteMask) -> LeafCondition:
         # in
         (
             re.compile(
-                r"^(.+?)\s+is\s+(?:one\s+of(?:\s+these\s*:|\s+the\s+following\s*:|\s*:)?|in)\s*(.+)$",
+                r"^(.+)\s+is\s+(?:one\s+of(?:\s+these\s*:|\s+the\s+following\s*:|\s*:)?|in)\s*(.+)$",
                 re.IGNORECASE,
             ),
             Operator.IN,
@@ -513,7 +537,7 @@ def parse_leaf(clause: str, mask: QuoteMask) -> LeafCondition:
         # neq
         (
             re.compile(
-                r"^(.+?)\s+(?:is\s+not\s+equal\s+to|does\s+not\s+equal|is\s+something\s+other\s+than)\s+(.+)$",
+                r"^(.+)\s+(?:is\s+not\s+equal\s+to|does\s+not\s+equal|is\s+something\s+other\s+than)\s+(.+)$",
                 re.IGNORECASE,
             ),
             Operator.NEQ,
@@ -521,7 +545,7 @@ def parse_leaf(clause: str, mask: QuoteMask) -> LeafCondition:
         # eq explicit
         (
             re.compile(
-                r"^(.+?)\s+(?:is\s+equal\s+to|equals)\s+(.+)$",
+                r"^(.+)\s+(?:is\s+equal\s+to|equals)\s+(.+)$",
                 re.IGNORECASE,
             ),
             Operator.EQ,
@@ -529,22 +553,29 @@ def parse_leaf(clause: str, mask: QuoteMask) -> LeafCondition:
         # gte / lte / gt / lt with "is" / "was"
         (
             re.compile(
-                r"^(.+?)\s+(?:is|was)\s+(at\s+least\s+.+|no\s+more\s+than\s+.+|more\s+than\s+.+|less\s+than\s+.+|.+\s+or\s+(?:more|less))$",
+                r"^(.+)\s+(?:is|was)\s+(at\s+least\s+.+|no\s+more\s+than\s+.+|more\s+than\s+.+|less\s+than\s+.+|.+\s+or\s+(?:more|less))$",
                 re.IGNORECASE,
             ),
             None,
         ),
         # generic "X is Y" / "X was Y"
         (
-            re.compile(r"^(.+?)\s+(?:is|was)\s+(.+)$", re.IGNORECASE),
+            re.compile(r"^(.+)\s+(?:is|was)\s+(.+)$", re.IGNORECASE),
             None,
         ),
     ]
 
-    for pat, fixed_op in patterns:
+    best_match: tuple[int, int, re.Match[str], Operator | None] | None = None
+    for idx, (pat, fixed_op) in enumerate(patterns):
         m = pat.match(s)
         if not m:
             continue
+        subj_len = len(m.group(1))
+        if best_match is None or subj_len > best_match[0]:
+            best_match = (subj_len, idx, m, fixed_op)
+
+    if best_match is not None:
+        _, _, m, fixed_op = best_match
         subj = m.group(1).strip()
         fact_name = _identify_fact(subj)
         if fixed_op == Operator.IS_MISSING:

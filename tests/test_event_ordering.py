@@ -118,3 +118,25 @@ async def test_concurrent_rush_hour_never_overdraws_balance() -> None:
         assert len(declined) == 6
         assert all(d["reason_codes"] == ["INSUFFICIENT_FUNDS"] for d in declined)
         assert min(a["balance_after"] for a in approved) == 0
+
+
+@pytest.mark.asyncio
+async def test_consecutive_gap_waves_rearm_timer_cleanly() -> None:
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        assert (await client.post("/decide", json=_start_event("S-REARM", gap_timeout_ms=120))).status_code == 200
+
+        # Wave 1: seq=3 arrives before seq=2, then seq=2 resolves it
+        t3 = asyncio.create_task(client.post("/decide", json=_bill_pay("S-REARM", seq=3, minute=3, amount=1000)))
+        await asyncio.sleep(0.01)
+        r2 = await client.post("/decide", json=_bill_pay("S-REARM", seq=2, minute=2, amount=1000))
+        r3 = await t3
+        assert r2.status_code == 200
+        assert r3.status_code == 200
+
+        # Wave 2 immediately after: seq=4 is dropped, seq=5 waits and resolves after gap timeout
+        r5 = await client.post("/decide", json=_bill_pay("S-REARM", seq=5, minute=5, amount=1000))
+        assert r5.status_code == 200
+        assert r5.json()["balance_after"] == 7000
+

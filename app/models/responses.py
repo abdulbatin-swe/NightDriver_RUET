@@ -1,21 +1,33 @@
 """Response and error models matching Problem Statement Section 8."""
 
-from typing import Any
-from pydantic import BaseModel, ConfigDict
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ErrorResponse(BaseModel):
     """Error response body: {"error": "<CODE>"}."""
 
     model_config = ConfigDict(extra="ignore")
-    error: str
+    error: str = Field(..., examples=["MISSING_FIELD"])
 
 
 class ActionModel(BaseModel):
     """Action entry in a decision response."""
 
-    type: str
-    account_id: str
+    type: Literal["FREEZE"] = "FREEZE"
+    account_id: str = Field(..., examples=["A-113"])
+
+
+class DecideResponse(BaseModel):
+    """OpenAPI schema for HTTP 200 responses from POST /decide."""
+
+    decision: Literal["APPROVE", "HOLD", "DECLINE", "ACK"]
+    reason_codes: list[str]
+    matched_rules: list[str]
+    actions: list[ActionModel]
+    balance_after: int | None = None
+    facts: dict[str, Any] | None = None
+    explanation: str | None = None
 
 
 def build_ack_response() -> dict[str, Any]:

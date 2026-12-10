@@ -234,3 +234,25 @@ def test_additional_rule_conventions_and_paren_include_current() -> None:
     assert rs.rules[0].then.reason.value == "SOCIAL_ENGINEERING_SCAM"
     assert rs.rules[1].then.reason.value == "DORMANT_REACTIVATION"
 
+
+def test_keyword_table_success_equals_false_and_first_paid_phrasings() -> None:
+    rs = compile_ruleset({
+        "version": "R-KW",
+        "default": {"decision": "APPROVE", "reason": "NONE"},
+        "rules": [
+            {
+                "id": "R-DEV-FAIL",
+                "priority": 10,
+                "enabled": True,
+                "text": (
+                    "If the number of earlier logins of the same device whose success equals false in the 30 minutes before this event is 2 or more, "
+                    "and the sum of amounts over earlier transfers of the same account whose date this customer first paid this payee is missing or null in the 90 minutes before this event is 10000 Taka or more, "
+                    "then decline it as account takeover, and don't check any further rules."
+                ),
+            }
+        ],
+    })
+    assert "f.dev_fail_30m" in rs.enabled_facts
+    assert "f.out_new_sum_90m" in rs.enabled_facts
+
+

@@ -46,7 +46,11 @@ class EventOrderingCoordinator:
         new_deadline = earliest_entry.arrived_at + (session.gap_timeout_ms / 1000.0)
         session.gap_deadline = new_deadline
 
-        if session.gap_timer_task is None or session.gap_timer_task.done():
+        if (
+            session.gap_timer_task is None
+            or session.gap_timer_task.done()
+            or session.gap_timer_task.cancelling() > 0
+        ):
             session.gap_timer_task = asyncio.create_task(
                 self._gap_timer_loop(session)
             )
